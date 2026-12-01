@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: namma-nagara-api
+    runtime: node
+    rootDir: server
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TZ
+        value: Asia/Kolkata
+      - key: DB_POOL_MAX
+        value: "8"
+      - key: DB_IDLE_TIMEOUT_MS
+        value: "10000"
+      - key: DB_SSL
+        value: "true"
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: RATE_LIMIT_MAX
+        value: "10000"
+      - key: AUTH_RATE_LIMIT_MAX
+        value: "2000"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false

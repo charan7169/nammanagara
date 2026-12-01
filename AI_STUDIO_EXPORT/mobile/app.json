@@ -1,0 +1,83 @@
+{
+  "expo": {
+    "name": "Namma Nagara Collector",
+    "slug": "namma-nagara-collector",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#14532D",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.nammanagara.collector"
+    },
+    "android": {
+      "package": "com.nammanagara.collector",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#14532D",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "CAMERA",
+        "POST_NOTIFICATIONS",
+        "INTERNET",
+        "ACCESS_NETWORK_STATE"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": ""
+        }
+      }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Namma Nagara Collector needs location access to track your active duty route and verify waste collection.",
+          "locationAlwaysPermission": "Namma Nagara Collector needs background location access to send live GPS telemetry while you are on duty.",
+          "locationWhenInUsePermission": "Namma Nagara Collector needs location access to navigate to tasks and record collection GPS coordinates.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Namma Nagara Collector needs camera access to capture waste collection completion evidence."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Namma Nagara Collector needs photo access to attach completion evidence."
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#166534"
+        }
+      ]
+    ],
+    "extra": {
+      "apiBaseUrl": "http://10.0.2.2:5000/api/v1",
+      "socketUrl": "http://10.0.2.2:5000"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
