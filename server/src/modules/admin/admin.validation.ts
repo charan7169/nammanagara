@@ -145,7 +145,14 @@ export const adminComplaintQuerySchema = z.object({
 });
 
 export const adminComplaintInterventionSchema = z.object({
-  action: z.enum(['escalate_urgent', 'flag_review']),
+  action: z.enum([
+    'escalate_urgent',
+    'escalate',
+    'force_close',
+    'close',
+    'reopen',
+    'flag_review',
+  ]),
   reason: z.string().trim().min(10, 'Exceptional intervention requires a detailed reason (min 10 chars)').max(500),
 });
 

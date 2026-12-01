@@ -63,4 +63,12 @@ test('validates zonal office creation, user filtering, role changes, and interve
 
   const auditQuery = auditLogQuerySchema.parse({ actorType: 'super_admin', page: '1', limit: '25' });
   assert.equal(auditQuery.actorType, 'super_admin');
+
+  for (const action of ['escalate_urgent', 'escalate', 'force_close', 'close', 'reopen', 'flag_review']) {
+    const parsed = adminComplaintInterventionSchema.parse({
+      action,
+      reason: 'Valid administrative intervention reason',
+    });
+    assert.equal(parsed.action, action);
+  }
 });

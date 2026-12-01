@@ -998,11 +998,12 @@ export async function updateUnitAreas(
   try {
     await client.query('BEGIN');
 
-    const unitRes = await client.query<{ id: string }>(
-      `SELECT id FROM collector_units WHERE id = $1 AND zonal_office_id = $2 FOR UPDATE`,
+    const unitRes = await client.query<{ id: string; current_driver_id: string | null }>(
+      `SELECT id, current_driver_id FROM collector_units WHERE id = $1 AND zonal_office_id = $2 FOR UPDATE`,
       [unitId, zonalOfficeId]
     );
-    if (!unitRes.rows[0]) {
+    const unitRow = unitRes.rows[0];
+    if (!unitRow) {
       throw new AppError('Collector Unit not found in your zonal office', 404);
     }
 
@@ -1139,11 +1140,12 @@ export async function deactivateCollectorUnit(
   try {
     await client.query('BEGIN');
 
-    const unitRes = await client.query<{ id: string }>(
-      `SELECT id FROM collector_units WHERE id = $1 AND zonal_office_id = $2 FOR UPDATE`,
+    const unitRes = await client.query<{ id: string; current_driver_id: string | null }>(
+      `SELECT id, current_driver_id FROM collector_units WHERE id = $1 AND zonal_office_id = $2 FOR UPDATE`,
       [unitId, zonalOfficeId]
     );
-    if (!unitRes.rows[0]) {
+    const unitRow = unitRes.rows[0];
+    if (!unitRow) {
       throw new AppError('Collector Unit not found in your zonal office', 404);
     }
 
@@ -1180,6 +1182,25 @@ export async function deactivateCollectorUnit(
       `,
       [unitId]
     );
+
+    if (unitRow.current_driver_id) {
+      await client.query(
+        `UPDATE location_sessions SET is_active = false, ended_at = COALESCE(ended_at, NOW()) WHERE driver_id = $1 AND is_active = true`,
+        [unitRow.current_driver_id]
+      );
+      await client.query(
+        `
+          UPDATE drivers
+          SET is_active = false, updated_at = NOW()
+          WHERE id = $1
+            AND NOT EXISTS (
+              SELECT 1 FROM collector_units
+              WHERE current_driver_id = $1 AND is_active = true AND id <> $2
+            )
+        `,
+        [unitRow.current_driver_id, unitId]
+      );
+    }
 
     await recordAuditLog(client, {
       actorType: ActorType.OFFICE_USER,

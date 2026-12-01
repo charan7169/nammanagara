@@ -4,6 +4,7 @@ import { AppError } from '../../middleware/errorHandler';
 import { hashPassword } from '../../services/auth.service';
 import { ActorType, OfficeUserRole } from '../../types';
 import { recordAuditLog } from '../../utils/audit';
+import { tryAllocateComplaint } from '../allocation/allocation.service';
 import { normalizeRingCoordinates } from './admin.validation';
 
 export async function getAdminDashboardData() {
@@ -794,6 +795,21 @@ export async function setPlatformUserStatus(
       [isActive, userId]
     );
 
+    if (role === 'driver' && !isActive) {
+      await client.query(
+        `UPDATE location_sessions SET is_active = false, ended_at = COALESCE(ended_at, NOW()) WHERE driver_id = $1 AND is_active = true`,
+        [userId]
+      );
+      await client.query(
+        `UPDATE collector_unit_driver_history SET unassigned_at = NOW(), unassignment_reason = $2 WHERE driver_id = $1 AND unassigned_at IS NULL`,
+        [userId, reason?.trim() || 'Deactivated by Super Admin']
+      );
+      await client.query(
+        `UPDATE collector_units SET current_driver_id = NULL, is_available = false, duty_status = 'off_duty', updated_at = NOW() WHERE current_driver_id = $1`,
+        [userId]
+      );
+    }
+
     await recordAuditLog(client, {
       actorType: ActorType.SUPER_ADMIN,
       actorId: adminId,
@@ -1176,10 +1192,18 @@ export async function getAdminComplaintPhotoPath(
 export async function interveneComplaint(
   adminId: string,
   complaintId: string,
-  action: 'escalate_urgent' | 'flag_review',
+  action: 'escalate_urgent' | 'escalate' | 'force_close' | 'close' | 'reopen' | 'flag_review',
   reason: string,
   ipAddress?: string
 ) {
+  const normalizedAction =
+    action === 'escalate'
+      ? 'escalate_urgent'
+      : action === 'close'
+        ? 'force_close'
+        : action;
+  const trimmedReason = reason.trim();
+
   const client = await getClient();
   try {
     await client.query('BEGIN');
@@ -1192,9 +1216,41 @@ export async function interveneComplaint(
       throw new AppError('Complaint not found', 404);
     }
 
-    if (action === 'escalate_urgent') {
+    if (normalizedAction === 'escalate_urgent') {
       await client.query(
         `UPDATE complaints SET priority = 'urgent', updated_at = NOW() WHERE id = $1`,
+        [complaintId]
+      );
+    } else if (normalizedAction === 'force_close') {
+      await client.query(
+        `UPDATE complaints SET status = 'closed', resolved_at = COALESCE(resolved_at, NOW()), updated_at = NOW() WHERE id = $1`,
+        [complaintId]
+      );
+      await client.query(
+        `
+          UPDATE collection_tasks
+          SET status = 'cancelled',
+              cancelled_at = COALESCE(cancelled_at, NOW()),
+              cancellation_reason = $2,
+              updated_at = NOW()
+          WHERE complaint_id = $1
+            AND status IN ('pending', 'assigned', 'en_route', 'arrived', 'in_progress')
+        `,
+        [complaintId, trimmedReason]
+      );
+      await client.query(
+        `
+          UPDATE task_assignments
+          SET unassigned_at = NOW(),
+              unassignment_reason = $2
+          WHERE task_id IN (SELECT id FROM collection_tasks WHERE complaint_id = $1)
+            AND unassigned_at IS NULL
+        `,
+        [complaintId, trimmedReason]
+      );
+    } else if (normalizedAction === 'reopen') {
+      await client.query(
+        `UPDATE complaints SET status = 'reopened', resolved_at = NULL, updated_at = NOW() WHERE id = $1`,
         [complaintId]
       );
     }
@@ -1202,11 +1258,11 @@ export async function interveneComplaint(
     await recordAuditLog(client, {
       actorType: ActorType.SUPER_ADMIN,
       actorId: adminId,
-      action: `complaint.admin_${action}`,
+      action: `complaint.admin_${normalizedAction}`,
       entityType: 'complaint',
       entityId: complaintId,
       oldData: { priority: existing.priority, status: existing.status },
-      newData: { action, reason: reason.trim() },
+      newData: { action: normalizedAction, reason: trimmedReason },
       ipAddress: ipAddress ?? null,
     });
 
@@ -1216,6 +1272,14 @@ export async function interveneComplaint(
     throw err;
   } finally {
     client.release();
+  }
+
+  if (normalizedAction === 'reopen') {
+    try {
+      await tryAllocateComplaint(complaintId);
+    } catch {
+      // Non-blocking: complaint remains reopened for manual or next-duty dispatch
+    }
   }
 
   return getAdminComplaintDetail(complaintId);

@@ -114,36 +114,38 @@ export async function findStaffByEmail(
     UNION ALL
 
     SELECT
-      id,
-      name::text AS name,
-      email::text AS email,
-      password_hash,
-      role::text AS role,
-      zonal_office_id,
-      is_active,
+      ou.id,
+      ou.name::text AS name,
+      ou.email::text AS email,
+      ou.password_hash,
+      ou.role::text AS role,
+      ou.zonal_office_id,
+      (ou.is_active AND COALESCE(zo.is_active, true)) AS is_active,
       NULL::text AS avatar_url,
       NULL::text AS phone,
-      created_at,
-      updated_at
-    FROM office_users
-    WHERE LOWER(email) = $1
+      ou.created_at,
+      ou.updated_at
+    FROM office_users ou
+    LEFT JOIN zonal_offices zo ON zo.id = ou.zonal_office_id
+    WHERE LOWER(ou.email) = $1
 
     UNION ALL
 
     SELECT
-      id,
-      name::text AS name,
-      email::text AS email,
-      password_hash,
+      d.id,
+      d.name::text AS name,
+      d.email::text AS email,
+      d.password_hash,
       'driver'::text AS role,
-      zonal_office_id,
-      is_active,
-      avatar_url,
-      phone::text AS phone,
-      created_at,
-      updated_at
-    FROM drivers
-    WHERE email IS NOT NULL AND LOWER(email) = $1
+      d.zonal_office_id,
+      (d.is_active AND COALESCE(zo.is_active, true)) AS is_active,
+      d.avatar_url,
+      d.phone::text AS phone,
+      d.created_at,
+      d.updated_at
+    FROM drivers d
+    LEFT JOIN zonal_offices zo ON zo.id = d.zonal_office_id
+    WHERE d.email IS NOT NULL AND LOWER(d.email) = $1
 
     LIMIT 1
   `;
