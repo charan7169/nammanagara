@@ -4,6 +4,7 @@ import { AppError } from '../../middleware/errorHandler';
 import { hashPassword } from '../../services/auth.service';
 import { ActorType, DriverStatus, VehicleType } from '../../types';
 import { recordAuditLog } from '../../utils/audit';
+import { hardDeleteDriver } from '../../utils/accountCleanup';
 
 export interface NewDriverInput {
   name: string;
@@ -1077,33 +1078,7 @@ export async function removeDriverFromZone(
       );
     }
 
-    await client.query(
-      `UPDATE location_sessions SET is_active = false, ended_at = COALESCE(ended_at, NOW()) WHERE driver_id = $1 AND is_active = true`,
-      [driverId]
-    );
-
-    await client.query(
-      `
-        UPDATE collector_units
-        SET current_driver_id = NULL, duty_status = 'off_duty', is_available = false, updated_at = NOW()
-        WHERE current_driver_id = $1 AND zonal_office_id = $2
-      `,
-      [driverId, zonalOfficeId]
-    );
-
-    await client.query(
-      `
-        UPDATE collector_unit_driver_history
-        SET unassigned_at = NOW(), unassignment_reason = $2
-        WHERE driver_id = $1 AND unassigned_at IS NULL
-      `,
-      [driverId, reason]
-    );
-
-    await client.query(
-      `UPDATE drivers SET is_active = false, updated_at = NOW() WHERE id = $1`,
-      [driverId]
-    );
+    await hardDeleteDriver(client, driverId);
 
     await recordAuditLog(client, {
       actorType: ActorType.OFFICE_USER,
@@ -1111,7 +1086,7 @@ export async function removeDriverFromZone(
       action: 'driver.removed',
       entityType: 'driver',
       entityId: driverId,
-      newData: { isActive: false, reason },
+      newData: { deleted: true, reason },
       ipAddress: ipAddress ?? null,
     });
 
@@ -1166,40 +1141,35 @@ export async function deactivateCollectorUnit(
     }
 
     await client.query(
-      `UPDATE collector_unit_driver_history SET unassigned_at = NOW(), unassignment_reason = $2 WHERE collector_unit_id = $1 AND unassigned_at IS NULL`,
-      [unitId, reason]
-    );
-    await client.query(
-      `UPDATE collector_unit_vehicle_history SET unassigned_at = NOW(), unassignment_reason = $2 WHERE collector_unit_id = $1 AND unassigned_at IS NULL`,
-      [unitId, reason]
-    );
-    await client.query(
-      `
-        UPDATE collector_units
-        SET is_active = false, is_available = false, duty_status = 'off_duty',
-            current_driver_id = NULL, current_vehicle_id = NULL, updated_at = NOW()
-        WHERE id = $1
-      `,
+      `UPDATE collection_tasks SET collector_unit_id = NULL WHERE collector_unit_id = $1`,
       [unitId]
     );
+    await client.query(
+      `UPDATE task_assignments SET collector_unit_id = NULL WHERE collector_unit_id = $1`,
+      [unitId]
+    );
+    await client.query(
+      `UPDATE driver_shifts SET collector_unit_id = NULL WHERE collector_unit_id = $1`,
+      [unitId]
+    );
+    await client.query(
+      `UPDATE driver_attendance SET collector_unit_id = NULL WHERE collector_unit_id = $1`,
+      [unitId]
+    );
+    await client.query(
+      `UPDATE driver_locations SET collector_unit_id = NULL WHERE collector_unit_id = $1`,
+      [unitId]
+    );
+    await client.query(`DELETE FROM collector_units WHERE id = $1`, [unitId]);
 
     if (unitRow.current_driver_id) {
-      await client.query(
-        `UPDATE location_sessions SET is_active = false, ended_at = COALESCE(ended_at, NOW()) WHERE driver_id = $1 AND is_active = true`,
+      const otherUnitRes = await client.query<{ id: string }>(
+        `SELECT id FROM collector_units WHERE current_driver_id = $1 LIMIT 1`,
         [unitRow.current_driver_id]
       );
-      await client.query(
-        `
-          UPDATE drivers
-          SET is_active = false, updated_at = NOW()
-          WHERE id = $1
-            AND NOT EXISTS (
-              SELECT 1 FROM collector_units
-              WHERE current_driver_id = $1 AND is_active = true AND id <> $2
-            )
-        `,
-        [unitRow.current_driver_id, unitId]
-      );
+      if (!otherUnitRes.rows[0]) {
+        await hardDeleteDriver(client, unitRow.current_driver_id);
+      }
     }
 
     await recordAuditLog(client, {

@@ -4,6 +4,7 @@ import { AppError } from '../../middleware/errorHandler';
 import { hashPassword } from '../../services/auth.service';
 import { ActorType, OfficeUserRole } from '../../types';
 import { recordAuditLog } from '../../utils/audit';
+import { hardDeleteDriver } from '../../utils/accountCleanup';
 import { tryAllocateComplaint } from '../allocation/allocation.service';
 import { normalizeRingCoordinates } from './admin.validation';
 
@@ -830,6 +831,106 @@ export async function setPlatformUserStatus(
   }
 
   return getPlatformUserDetail(role, userId);
+}
+
+/**
+ * Permanently erases a user account and its credentials from PostgreSQL.
+ */
+export async function deletePlatformUser(
+  adminId: string,
+  role: string,
+  userId: string,
+  reason?: string,
+  ipAddress?: string
+): Promise<{ id: string; role: string; deleted: true }> {
+  const tableMap: Record<string, string> = {
+    super_admin: 'super_admins',
+    manager: 'office_users',
+    operator: 'office_users',
+    verifier: 'office_users',
+    driver: 'drivers',
+    citizen: 'citizens',
+  };
+  const table = tableMap[role];
+  if (!table) {
+    throw new AppError('Invalid user role', 400);
+  }
+
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+
+    if (role === 'super_admin') {
+      if (userId === adminId) {
+        throw new AppError('You cannot delete your own Super Admin account', 403);
+      }
+      const activeAdmins = await client.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM super_admins WHERE is_active = true FOR UPDATE`
+      );
+      if (Number(activeAdmins.rows[0]?.count ?? 0) <= 1) {
+        throw new AppError('Cannot delete the final active Super Admin account', 403);
+      }
+    }
+
+    const existingRes = await client.query<{ id: string; email: string | null }>(
+      `SELECT id, email FROM ${table} WHERE id = $1 FOR UPDATE`,
+      [userId]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      throw new AppError('User account not found', 404);
+    }
+
+    if (role === 'driver') {
+      await hardDeleteDriver(client, userId);
+    } else if (role === 'citizen') {
+      await client.query(
+        `DELETE FROM collection_tasks WHERE complaint_id IN (SELECT id FROM complaints WHERE citizen_id = $1)`,
+        [userId]
+      );
+      await client.query(`DELETE FROM complaints WHERE citizen_id = $1`, [userId]);
+      await client.query(
+        `DELETE FROM notifications WHERE recipient_type = 'citizen' AND recipient_id = $1`,
+        [userId]
+      );
+      await client.query(`DELETE FROM citizens WHERE id = $1`, [userId]);
+    } else if (role === 'super_admin') {
+      await client.query(
+        `UPDATE zonal_offices SET created_by = $2 WHERE created_by = $1`,
+        [userId, adminId]
+      );
+      await client.query(
+        `DELETE FROM notifications WHERE recipient_type = 'super_admin' AND recipient_id = $1`,
+        [userId]
+      );
+      await client.query(`DELETE FROM super_admins WHERE id = $1`, [userId]);
+    } else {
+      await client.query(
+        `DELETE FROM notifications WHERE recipient_type = 'office_user' AND recipient_id = $1`,
+        [userId]
+      );
+      await client.query(`DELETE FROM office_users WHERE id = $1`, [userId]);
+    }
+
+    await recordAuditLog(client, {
+      actorType: ActorType.SUPER_ADMIN,
+      actorId: adminId,
+      action: 'user.deleted',
+      entityType: role,
+      entityId: userId,
+      oldData: { email: existing.email },
+      newData: { deleted: true, reason: reason?.trim() || 'Removed by Super Admin' },
+      ipAddress: ipAddress ?? null,
+    });
+
+    await client.query('COMMIT');
+    return { id: userId, role, deleted: true };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function createSuperAdminAccount(

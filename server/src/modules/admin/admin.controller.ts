@@ -19,6 +19,7 @@ import {
   createOfficeStaffAccount,
   createSuperAdminAccount,
   createZonalOffice,
+  deletePlatformUser,
   getAdminComplaintDetail,
   getAdminComplaintPhotoPath,
   getAdminDashboardData,
@@ -105,11 +106,10 @@ export async function deleteUserHandler(req: Request, res: Response): Promise<vo
     typeof req.body?.reason === 'string' && req.body.reason.trim()
       ? req.body.reason.trim()
       : 'Removed by Super Admin';
-  const user = await setPlatformUserStatus(
+  const user = await deletePlatformUser(
     getAdminId(req),
     req.params.role,
     req.params.userId,
-    false,
     reason,
     req.ip
   );
