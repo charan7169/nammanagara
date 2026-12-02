@@ -5,6 +5,7 @@ import { Request, Response } from 'express';
 import { env } from '../../config/env';
 import { AppError } from '../../middleware/errorHandler';
 import { paginated, success } from '../../utils/response';
+import { verifyUploadedPhotos } from '../../utils/trashVision';
 import { ComplaintValidationError } from '../complaints/complaint.errors';
 import {
   hasSupportedImageSignature,
@@ -127,6 +128,11 @@ export async function completeTaskHandler(req: Request, res: Response): Promise<
       if (!hasSupportedImageSignature(file.buffer) || !(await isDecodableImage(file.buffer))) {
         throw new ComplaintValidationError('Uploaded photo content is not a supported image');
       }
+    }
+
+    const visionCheck = await verifyUploadedPhotos(files, 'area_clean');
+    if (!visionCheck.approved) {
+      throw new ComplaintValidationError(visionCheck.reason);
     }
 
     const payload = completeTaskSchema.parse(req.body);

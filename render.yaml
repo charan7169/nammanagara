@@ -30,3 +30,11 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: BAZAARLINK_API_KEY
+        sync: false
+      - key: BAZAARLINK_BASE_URL
+        value: https://api.bazaarlink.ai/v1
+      - key: BAZAARLINK_MODEL
+        value: qwen/qwen3.7-flash:free

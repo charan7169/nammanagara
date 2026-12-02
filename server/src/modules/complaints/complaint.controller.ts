@@ -6,6 +6,7 @@ import multer from 'multer';
 import { env } from '../../config/env';
 import { AppError } from '../../middleware/errorHandler';
 import { paginated, success } from '../../utils/response';
+import { verifyUploadedPhotos } from '../../utils/trashVision';
 import {
   confirmComplaintResolution,
   createCitizenComplaint,
@@ -84,6 +85,11 @@ export async function createComplaint(req: Request, res: Response): Promise<void
       if (!hasSupportedImageSignature(file.buffer) || !(await isDecodableImage(file.buffer))) {
         throw new ComplaintValidationError('Uploaded photo content is not a supported image');
       }
+    }
+
+    const visionCheck = await verifyUploadedPhotos(files, 'trash_present');
+    if (!visionCheck.approved) {
+      throw new ComplaintValidationError(visionCheck.reason);
     }
 
     const payload = validateComplaintPayload(req.body);

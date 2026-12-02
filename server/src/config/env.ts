@@ -42,6 +42,10 @@ const envSchema = z.object({
 
   GOOGLE_CLIENT_ID: z.string().trim().min(1).optional(),
   GOOGLE_CLIENT_SECRET: z.string().trim().min(1).optional(),
+  GEMINI_API_KEY: z.string().trim().min(1).optional(),
+  BAZAARLINK_API_KEY: z.string().trim().min(1).optional(),
+  BAZAARLINK_BASE_URL: z.string().trim().url().default('https://api.bazaarlink.ai/v1'),
+  BAZAARLINK_MODEL: z.string().trim().min(1).default('qwen/qwen3.7-flash:free'),
 
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
