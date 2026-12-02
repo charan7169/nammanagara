@@ -23,6 +23,11 @@ import {
   updateUserStatusHandler,
   updateZoneHandler,
 } from './admin.controller';
+import {
+  finalizeLeaderboardAdminHandler,
+  listRewardClaimsAdminHandler,
+  markRewardClaimPaidAdminHandler,
+} from '../leaderboard/leaderboard.controller';
 
 const router = Router();
 
@@ -57,5 +62,10 @@ router.get('/vehicles', asyncHandler(listVehiclesHandler));
 
 // Immutable Audit Logs (read-only)
 router.get('/audit-logs', asyncHandler(listAuditLogsHandler));
+
+// Monthly Citizen Leaderboard & Cash Prize Claims
+router.get('/leaderboard/claims', asyncHandler(listRewardClaimsAdminHandler));
+router.post('/leaderboard/finalize', asyncHandler(finalizeLeaderboardAdminHandler));
+router.patch('/leaderboard/claims/:claimId/paid', asyncHandler(markRewardClaimPaidAdminHandler));
 
 export default router;

@@ -4,6 +4,7 @@ import { Router, Request, Response } from 'express';
 import authRoutes from './auth.routes';
 import adminRoutes from '../modules/admin/admin.routes';
 import citizenComplaintRoutes from '../modules/complaints/complaint.routes';
+import citizenLeaderboardRoutes from '../modules/leaderboard/leaderboard.routes';
 import driverRoutes from '../modules/driver/driver.routes';
 import zonalRoutes from '../modules/zonal/zonal.routes';
 import { error as errorResponse, success } from '../utils/response';
@@ -53,6 +54,7 @@ router.get('/health', (_req: Request, res: Response) => {
 // Mount sub-routers
 router.use('/auth', authRoutes);
 router.use('/citizen/complaints', citizenComplaintRoutes);
+router.use('/citizen/leaderboard', citizenLeaderboardRoutes);
 router.use('/driver', driverRoutes);
 router.use('/admin', adminRoutes);
 router.use('/zonal', zonalRoutes);
