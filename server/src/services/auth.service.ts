@@ -212,13 +212,94 @@ export function generateToken(payload: JwtPayload): string {
   } as jwt.SignOptions);
 }
 
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+let cachedFirebaseCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+async function getFirebasePublicCerts(): Promise<Record<string, string>> {
+  if (cachedFirebaseCerts && Date.now() < cachedFirebaseCerts.expiresAt) {
+    return cachedFirebaseCerts.certs;
+  }
+
+  const response = await fetch(FIREBASE_CERTS_URL);
+  if (!response.ok) {
+    throw new AppError('Unable to verify Firebase authentication certificate', 503);
+  }
+
+  const certs = (await response.json()) as Record<string, string>;
+  const cacheControl = response.headers.get('cache-control') ?? '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600 * 1000;
+  cachedFirebaseCerts = { certs, expiresAt: Date.now() + ttlMs };
+  return certs;
+}
+
+async function verifyFirebaseIdToken(token: string): Promise<GoogleProfile | null> {
+  const decoded = jwt.decode(token, { complete: true });
+  if (!decoded || typeof decoded === 'string') {
+    return null;
+  }
+
+  const kid = decoded.header?.kid;
+  const rawPayload = decoded.payload as jwt.JwtPayload | undefined;
+  const iss = typeof rawPayload?.iss === 'string' ? rawPayload.iss : '';
+  const match = iss.match(/^https:\/\/securetoken\.google\.com\/([a-z0-9-]+)$/i);
+  if (!kid || !match) {
+    return null;
+  }
+
+  const projectId = match[1];
+  const certs = await getFirebasePublicCerts();
+  const cert = certs[kid];
+  if (!cert) {
+    return null;
+  }
+
+  const verified = jwt.verify(token, cert, {
+    algorithms: ['RS256'],
+    audience: projectId,
+    issuer: iss,
+  }) as jwt.JwtPayload & {
+    email?: string;
+    email_verified?: boolean;
+    name?: string;
+    picture?: string;
+    firebase?: { identities?: Record<string, string[]> };
+  };
+
+  if (!verified.sub || !verified.email) {
+    throw new AppError('Invalid Firebase ID token payload', 401);
+  }
+  if (verified.email_verified === false) {
+    throw new AppError('Google account email is not verified', 401);
+  }
+
+  const googleIdentity = verified.firebase?.identities?.['google.com']?.[0];
+  return {
+    googleId: googleIdentity || verified.sub,
+    email: verified.email.trim().toLowerCase(),
+    name: verified.name?.trim() || verified.email.split('@')[0],
+    avatarUrl: verified.picture ?? null,
+  };
+}
+
 /**
- * Verifies a Google OAuth ID token and returns the normalized profile.
+ * Verifies a Google OAuth ID token or Firebase Auth ID token and returns the normalized profile.
  */
 export async function verifyGoogleIdToken(
   token: string
 ): Promise<GoogleProfile> {
   if (!env.GOOGLE_CLIENT_ID) {
+    try {
+      const firebaseProfile = await verifyFirebaseIdToken(token);
+      if (firebaseProfile) {
+        return firebaseProfile;
+      }
+    } catch (err) {
+      if (err instanceof AppError) {
+        throw err;
+      }
+    }
     throw new AppError(
       'Google authentication is not configured on this server',
       503
@@ -249,6 +330,16 @@ export async function verifyGoogleIdToken(
   } catch (err) {
     if (err instanceof AppError) {
       throw err;
+    }
+    try {
+      const firebaseProfile = await verifyFirebaseIdToken(token);
+      if (firebaseProfile) {
+        return firebaseProfile;
+      }
+    } catch (fbErr) {
+      if (fbErr instanceof AppError) {
+        throw fbErr;
+      }
     }
     throw new AppError('Invalid or expired Google ID token', 401);
   }
