@@ -5,7 +5,7 @@ import { Request, Response } from 'express';
 import { env } from '../../config/env';
 import { AppError } from '../../middleware/errorHandler';
 import { paginated, success } from '../../utils/response';
-import { verifyUploadedPhotos } from '../../utils/trashVision';
+import { verifyCompletionAgainstComplaint } from '../../utils/trashVision';
 import { ComplaintValidationError } from '../complaints/complaint.errors';
 import {
   hasSupportedImageSignature,
@@ -15,6 +15,7 @@ import {
 import {
   completeDriverTask,
   endDuty,
+  getComplaintPhotoUrlsForTask,
   getDriverDashboard,
   getDriverFullProfile,
   getDriverTaskDetail,
@@ -130,7 +131,19 @@ export async function completeTaskHandler(req: Request, res: Response): Promise<
       }
     }
 
-    const visionCheck = await verifyUploadedPhotos(files, 'area_clean');
+    const driverId = getDriverId(req);
+    const beforePhotoUrls = await getComplaintPhotoUrlsForTask(driverId, req.params.taskId);
+    const beforeBuffers: Buffer[] = [];
+    for (const url of beforePhotoUrls) {
+      const resolvedPath = path.resolve(env.UPLOAD_DIR, url.replace(/^\/uploads\//, ''));
+      try {
+        beforeBuffers.push(await fs.promises.readFile(resolvedPath));
+      } catch {
+        // Ignore if original photo is not present on local disk
+      }
+    }
+
+    const visionCheck = await verifyCompletionAgainstComplaint(beforeBuffers, files);
     if (!visionCheck.approved) {
       throw new ComplaintValidationError(visionCheck.reason);
     }

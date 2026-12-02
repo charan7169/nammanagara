@@ -180,10 +180,43 @@ async function findResponsibleZonalOffice(
   return null;
 }
 
+export interface UploadedComplaintPhoto {
+  url: string;
+  imageHash?: string;
+  perceptualHash?: string;
+}
+
+export async function findDuplicateComplaintPhoto(
+  hashes: Array<{ imageHash: string; perceptualHash: string }>
+): Promise<boolean> {
+  if (hashes.length === 0) {
+    return false;
+  }
+
+  const imageHashes = hashes.map((h) => h.imageHash);
+  const perceptualHashes = hashes.map((h) => h.perceptualHash);
+
+  const dupRes = await query<{ id: string }>(
+    `
+      SELECT cp.id
+      FROM complaint_photos cp
+      WHERE cp.photo_type = 'original'
+        AND (
+          (cp.image_hash IS NOT NULL AND cp.image_hash = ANY($1::varchar[]))
+          OR (cp.perceptual_hash IS NOT NULL AND cp.perceptual_hash = ANY($2::varchar[]))
+        )
+      LIMIT 1
+    `,
+    [imageHashes, perceptualHashes]
+  );
+
+  return dupRes.rows.length > 0;
+}
+
 export async function createCitizenComplaint(
   citizenId: string,
   payload: ComplaintPayload,
-  photoUrls: string[]
+  photos: Array<string | UploadedComplaintPhoto>
 ): Promise<CitizenComplaint> {
   const client = await getClient();
 
@@ -234,13 +267,24 @@ export async function createCitizenComplaint(
     );
     const complaint = insert.rows[0];
 
-    for (const photoUrl of photoUrls) {
+    for (const photo of photos) {
+      const normalized =
+        typeof photo === 'string' ? { url: photo } : photo;
       await client.query(
         `
-          INSERT INTO complaint_photos (complaint_id, photo_url, photo_type, uploaded_by_type, uploaded_by_id)
-          VALUES ($1, $2, 'original', 'citizen', $3)
+          INSERT INTO complaint_photos (
+            complaint_id, photo_url, photo_type, uploaded_by_type, uploaded_by_id,
+            image_hash, perceptual_hash
+          )
+          VALUES ($1, $2, 'original', 'citizen', $3, $4, $5)
         `,
-        [complaint.id, photoUrl, citizenId]
+        [
+          complaint.id,
+          normalized.url,
+          citizenId,
+          normalized.imageHash ?? null,
+          normalized.perceptualHash ?? null,
+        ]
       );
     }
 
@@ -269,7 +313,7 @@ export async function createCitizenComplaint(
       ...complaint,
       status: finalStatus,
       collection_area_name: null,
-      photo_urls: photoUrls,
+      photo_urls: photos.map((p) => (typeof p === 'string' ? p : p.url)),
     });
   } catch (error) {
     await client.query('ROLLBACK');

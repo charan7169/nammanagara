@@ -6,11 +6,12 @@ import multer from 'multer';
 import { env } from '../../config/env';
 import { AppError } from '../../middleware/errorHandler';
 import { paginated, success } from '../../utils/response';
-import { verifyUploadedPhotos } from '../../utils/trashVision';
+import { verifyUploadedPhotos, computeImageHashes } from '../../utils/trashVision';
 import {
   confirmComplaintResolution,
   createCitizenComplaint,
   disputeComplaintResolution,
+  findDuplicateComplaintPhoto,
   getCitizenComplaint,
   getCitizenComplaintPhotoPath,
   listCitizenComplaints,
@@ -87,22 +88,43 @@ export async function createComplaint(req: Request, res: Response): Promise<void
       }
     }
 
+    const photoHashes = await Promise.all(files.map((file) => computeImageHashes(file.buffer)));
+    const isDuplicatePhoto = await findDuplicateComplaintPhoto(photoHashes);
+    if (isDuplicatePhoto) {
+      throw new ComplaintValidationError(
+        'Duplicate photo detected. This image has already been submitted in a previous complaint — please capture a fresh photo.'
+      );
+    }
+
     const visionCheck = await verifyUploadedPhotos(files, 'trash_present');
     if (!visionCheck.approved) {
       throw new ComplaintValidationError(visionCheck.reason);
     }
 
     const payload = validateComplaintPayload(req.body);
-    for (const file of files) {
+    const savedWithHashes: Array<{ path: string; url: string; imageHash: string; perceptualHash: string }> = [];
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
       const filename = `${crypto.randomUUID()}${extensionByMimeType[file.mimetype]}`;
       const filePath = path.join(uploadDirectory, filename);
       await fs.promises.writeFile(filePath, file.buffer, { flag: 'wx' });
-      savedFiles.push({ path: filePath, url: `/uploads/complaints/${filename}` });
+      const record = {
+        path: filePath,
+        url: `/uploads/complaints/${filename}`,
+        imageHash: photoHashes[i].imageHash,
+        perceptualHash: photoHashes[i].perceptualHash,
+      };
+      savedFiles.push({ path: record.path, url: record.url });
+      savedWithHashes.push(record);
     }
     const complaint = await createCitizenComplaint(
       getCitizenId(req),
       payload,
-      savedFiles.map((file) => file.url)
+      savedWithHashes.map((file) => ({
+        url: file.url,
+        imageHash: file.imageHash,
+        perceptualHash: file.perceptualHash,
+      }))
     );
     success(res, { complaint }, 'Complaint submitted successfully', 201);
   } catch (error) {

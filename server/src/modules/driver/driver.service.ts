@@ -962,6 +962,36 @@ export async function transitionDriverTask(
   return detail;
 }
 
+export async function getComplaintPhotoUrlsForTask(
+  driverId: string,
+  taskId: string
+): Promise<string[]> {
+  const res = await query<{ photo_url: string }>(
+    `
+      SELECT cp.photo_url
+      FROM collection_tasks ct
+      LEFT JOIN collector_units cu ON cu.id = ct.collector_unit_id
+      JOIN complaint_photos cp ON cp.complaint_id = ct.complaint_id AND cp.photo_type = 'original'
+      WHERE ct.id = $1
+        AND (
+          cu.current_driver_id = $2
+          OR ct.assigned_driver_id = $2
+          OR EXISTS (
+            SELECT 1 FROM task_assignments ta
+            WHERE ta.task_id = ct.id
+              AND ta.driver_id = $2
+              AND ta.unassigned_at IS NULL
+          )
+        )
+      ORDER BY cp.uploaded_at ASC
+      LIMIT 3
+    `,
+    [taskId, driverId]
+  );
+
+  return res.rows.map((r) => r.photo_url);
+}
+
 export async function completeDriverTask(
   driverId: string,
   taskId: string,
