@@ -185,7 +185,7 @@ async function validateNonOverlappingZonePolygon(
     );
   }
 
-  // Prevent overlapping 2D interior area with any other active Zonal Office
+  // Allow minor outer-edge circle overlap (< 25% of new zone area), block major duplicate zones
   const overlapRes = await query<{ id: string; name: string; code: string }>(
     `
       SELECT id, name, code
@@ -193,12 +193,21 @@ async function validateNonOverlappingZonePolygon(
       WHERE is_active = true
         AND jurisdiction_polygon IS NOT NULL
         ${excludeZoneId ? 'AND id <> $2' : ''}
-        AND ST_Dimension(
+        AND ST_Intersects(
+          jurisdiction_polygon::geometry,
+          ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)
+        )
+        AND ST_Area(
           ST_Intersection(
             jurisdiction_polygon::geometry,
             ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)
+          )::geography
+        ) > (
+          0.25 * GREATEST(
+            ST_Area(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)::geography),
+            1
           )
-        ) = 2
+        )
       LIMIT 1
     `,
     excludeZoneId ? [geoJson, excludeZoneId] : [geoJson]

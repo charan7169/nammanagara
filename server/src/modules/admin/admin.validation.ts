@@ -33,7 +33,9 @@ export const createZonalOfficeSchema = z
       .optional(),
     latitude: z.coerce.number().min(-90).max(90).optional(),
     longitude: z.coerce.number().min(-180).max(180).optional(),
-    radiusMeters: z.coerce.number().min(200).max(50000).optional().default(3000),
+    radiusMeters: z.coerce.number().min(200).max(25000).optional(),
+    radiusKm: z.coerce.number().min(0.2).max(25).optional(),
+    radius: z.coerce.number().min(0.2).max(25000).optional(),
     initialManager: z
       .object({
         name: z.string().trim().min(2).max(100),
@@ -43,10 +45,19 @@ export const createZonalOfficeSchema = z
       .optional(),
   })
   .transform((data) => {
+    const effectiveRadiusMeters =
+      data.radiusMeters ??
+      (data.radiusKm !== undefined
+        ? Math.round(data.radiusKm * 1000)
+        : data.radius !== undefined
+          ? data.radius <= 50
+            ? Math.round(data.radius * 1000)
+            : Math.round(data.radius)
+          : 1500);
     const resolvedCoords =
       data.coordinates ??
       (data.latitude !== undefined && data.longitude !== undefined
-        ? buildPolygonAroundPoint(data.latitude, data.longitude, data.radiusMeters)
+        ? buildPolygonAroundPoint(data.latitude, data.longitude, effectiveRadiusMeters)
         : undefined);
     return {
       name: data.name,
@@ -76,13 +87,24 @@ export const updateZonalOfficeSchema = z
       .optional(),
     latitude: z.coerce.number().min(-90).max(90).optional(),
     longitude: z.coerce.number().min(-180).max(180).optional(),
-    radiusMeters: z.coerce.number().min(200).max(50000).optional().default(3000),
+    radiusMeters: z.coerce.number().min(200).max(25000).optional(),
+    radiusKm: z.coerce.number().min(0.2).max(25).optional(),
+    radius: z.coerce.number().min(0.2).max(25000).optional(),
   })
   .transform((data) => {
+    const effectiveRadiusMeters =
+      data.radiusMeters ??
+      (data.radiusKm !== undefined
+        ? Math.round(data.radiusKm * 1000)
+        : data.radius !== undefined
+          ? data.radius <= 50
+            ? Math.round(data.radius * 1000)
+            : Math.round(data.radius)
+          : 1500);
     const resolvedCoords =
       data.coordinates ??
       (data.latitude !== undefined && data.longitude !== undefined
-        ? buildPolygonAroundPoint(data.latitude, data.longitude, data.radiusMeters)
+        ? buildPolygonAroundPoint(data.latitude, data.longitude, effectiveRadiusMeters)
         : undefined);
     return {
       name: data.name,
